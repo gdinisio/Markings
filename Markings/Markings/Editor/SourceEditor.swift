@@ -66,6 +66,9 @@ struct SourceEditor: NSViewRepresentable {
         let storage = NSTextStorage()
         let layoutManager = NSLayoutManager()
         storage.addLayoutManager(layoutManager)
+        // Without this, every re-style re-lays out the entire document, which
+        // on a long file is a visible stall on every keystroke.
+        layoutManager.allowsNonContiguousLayout = true
         let container = NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
         container.widthTracksTextView = true
         layoutManager.addTextContainer(container)
@@ -133,7 +136,13 @@ struct SourceEditor: NSViewRepresentable {
         if textView.string != text {
             coordinator.isSyncingFromDocument = true
             let previous = textView.selectedRange()
+            // Never swap the text out from under an input method mid-composition.
+            if textView.hasMarkedText() { textView.unmarkText() }
             textView.string = text
+            // Every action in the text view's undo history names a range in the
+            // text that was just replaced. Undoing one of them now would raise
+            // an out-of-range exception, so the history goes with the text.
+            coordinator.textUndoManager.removeAllActions()
             let length = (text as NSString).length
             textView.setSelectedRange(NSRange(location: min(previous.location, length), length: 0))
             coordinator.isSyncingFromDocument = false
@@ -159,6 +168,19 @@ struct SourceEditor: NSViewRepresentable {
         private weak var scrollView: NSScrollView?
         private var isApplyingCompoundEdit = false
         private var highlightTask: Task<Void, Never>?
+        /// The paragraph that last had its syntax revealed. Moving the caret
+        /// within it changes nothing, so it does not cost a re-style.
+        private var lastActiveParagraph: NSRange?
+
+        /// The text view's own undo history, kept apart from the document's.
+        ///
+        /// SwiftUI registers an undo action on the document's manager for every
+        /// write through the binding, and `NSTextView` registers its own for
+        /// every edit. Sharing one manager interleaves the two, breaks typing
+        /// coalescing, and leaves ranges in the stack that a later wholesale
+        /// replacement makes invalid. Separate, each stays coherent; the
+        /// document is still marked edited by the binding writes.
+        let textUndoManager = UndoManager()
 
         /// Typing one of these over a selection wraps the selection instead of
         /// replacing it — the single most useful shortcut in a Markdown editor.
@@ -228,6 +250,11 @@ struct SourceEditor: NSViewRepresentable {
         func highlightNow() {
             highlightTask?.cancel()
             guard let textView, let storage = textView.textStorage else { return }
+            // Re-styling while an input method is composing (accents, dead
+            // keys, Japanese, Chinese, emoji) replaces the attributes the
+            // input context is relying on. Committing the composition is a text
+            // change, which schedules the pass that was skipped here.
+            guard !textView.hasMarkedText() else { return }
             highlighter.highlight(storage, caretLocation: textView.selectedRange().location)
         }
 
@@ -250,6 +277,10 @@ struct SourceEditor: NSViewRepresentable {
 
         // MARK: NSTextViewDelegate
 
+        func undoManager(for view: NSTextView) -> UndoManager? {
+            textUndoManager
+        }
+
         func textDidChange(_ notification: Notification) {
             guard let textView, !isSyncingFromDocument else { return }
             parent.text = textView.string
@@ -258,11 +289,17 @@ struct SourceEditor: NSViewRepresentable {
         }
 
         func textViewDidChangeSelection(_ notification: Notification) {
-            guard !isSyncingFromDocument else { return }
+            guard !isSyncingFromDocument, let textView else { return }
             scheduleStateRefresh()
             // Moving the caret changes which paragraph shows its syntax, and
-            // which one Focus Mode leaves lit.
-            if configuration.focusMode || configuration.syntaxVisibility == .currentLine {
+            // which one Focus Mode leaves lit — but only when it crosses into a
+            // different paragraph. Within one, there is nothing to redo.
+            guard configuration.focusMode || configuration.syntaxVisibility == .currentLine else { return }
+            let text = textView.string as NSString
+            let caret = min(textView.selectedRange().location, text.length)
+            let paragraph = text.paragraphRange(for: NSRange(location: caret, length: 0))
+            if paragraph != lastActiveParagraph {
+                lastActiveParagraph = paragraph
                 scheduleHighlight()
             }
         }
@@ -271,10 +308,19 @@ struct SourceEditor: NSViewRepresentable {
                       shouldChangeTextIn affectedCharRange: NSRange,
                       replacementString: String?) -> Bool {
             guard !isApplyingCompoundEdit else { return true }
+            // Only a character typed directly over a selection is wrapped. Paste,
+            // drag and drop, dictation and input methods all arrive here too —
+            // and a dead key (" or ` on many layouts) arrives as marked text whose
+            // range the input context still owns. Rewriting the text underneath
+            // it leaves the input context holding a range that no longer exists.
             guard configuration.wrapSelection,
                   affectedCharRange.length > 0,
+                  !textView.hasMarkedText(),
                   let replacementString,
-                  let pair = Self.wrappingPairs[replacementString] else { return true }
+                  let pair = Self.wrappingPairs[replacementString],
+                  let event = NSApplication.shared.currentEvent,
+                  event.type == .keyDown,
+                  event.characters == replacementString else { return true }
 
             let edit = MarkdownTransforms.wrap(opening: pair.opening,
                                                closing: pair.closing,
@@ -287,6 +333,8 @@ struct SourceEditor: NSViewRepresentable {
         }
 
         func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            // While composing, Return and Tab belong to the input method.
+            guard !textView.hasMarkedText() else { return false }
             switch commandSelector {
             case #selector(NSResponder.insertNewline(_:)):
                 guard configuration.smartLists else { return false }

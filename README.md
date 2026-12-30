@@ -124,30 +124,19 @@ brings it back. With it switched off, the standard launch behaviour returns.
 
 ### The toolbar
 
-The toolbar is customisable exactly the way Finder's is, because it *is* that
-mechanism: right-click it, or choose **View ▸ Customize Toolbar…**, and every
-command can be dragged in, dragged out and reordered. Spaces, flexible spaces
-and the icon/text display options come from macOS itself.
-
-Every control is its own item rather than a group sharing one slot, so you can
-take exactly what you want. Shown by default:
-
 > paragraph style · **B** · *I* · link · Insert · bulleted list · task list ·
-> view mode · document info
+> view · document info
 
-Every item is a button or a menu carrying a label, which is what gives it a name
-in the customisation sheet and a working entry in the overflow menu if the
-window is ever genuinely too narrow. Nothing else in the window adds a toolbar
-item of its own, which is a constraint a customizable toolbar imposes: it
-reconciles every item against its customization set, and an item SwiftUI
-installs for itself has no entry to reconcile against.
+One control per item, each a button or a menu carrying a label, so a window too
+narrow to show them all still lists them in the overflow menu. Formatting
+controls dim in Read rather than disappearing, so what is unavailable stays
+visible. Everything else lives in the menu bar, where it has a keyboard
+shortcut.
 
-Waiting in the customisation sheet: strikethrough, inline code, highlight,
-numbered list, block quote and Focus Mode. Everything else lives in the menu
-bar, where it has a keyboard shortcut.
-
-Formatting controls dim in Preview rather than disappearing, so what is
-unavailable stays visible.
+The toolbar is **not customisable**, deliberately. The customisable form is the
+one place this app has crashed inside SwiftUI's own code, and an app that
+crashes is worse than one whose toolbar cannot be rearranged. It can come back
+once there is a stable baseline to compare against.
 
 ### Smart editing
 

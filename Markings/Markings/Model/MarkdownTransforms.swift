@@ -77,14 +77,15 @@ nonisolated enum MarkdownTransforms {
     }
 
     /// The zero-based line number containing `location`.
+    ///
+    /// This runs on every caret movement, so it counts newline bytes in one
+    /// pass over UTF-8 rather than making one Objective-C call per character.
     static func lineNumber(in text: NSString, at location: Int) -> Int {
-        guard location > 0 else { return 0 }
+        let limit = min(max(location, 0), text.length)
+        guard limit > 0 else { return 0 }
         var number = 0
-        var index = 0
-        let limit = min(location, text.length)
-        while index < limit {
-            if text.character(at: index) == 10 { number += 1 }
-            index += 1
+        for byte in text.substring(to: limit).utf8 where byte == 10 {
+            number += 1
         }
         return number
     }

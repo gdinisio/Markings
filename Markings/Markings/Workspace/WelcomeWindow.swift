@@ -123,8 +123,8 @@ struct WelcomeWindow: View {
                                    title: "Open…",
                                    detail: "Choose a file on disk",
                                    shortcut: "⌘O") {
-                            dismiss()
                             NSDocumentController.shared.openDocument(nil)
+                            dismiss()
                         }
                     }
 
@@ -208,22 +208,26 @@ struct WelcomeWindow: View {
 
     // MARK: - Actions
 
+    // Each action runs before the window dismisses itself: the actions come
+    // from this window's environment, and should not be used from a view that
+    // is already being torn down.
+
     private func start(text: String) {
-        dismiss()
         newDocument(MarkingsDocument(text: text))
+        dismiss()
     }
 
     private func open(_ url: URL) {
-        dismiss()
+        let openDocument = self.openDocument
         Task {
             do {
                 try await openDocument(at: url)
             } catch {
-                // The file has moved or been deleted; the recents list is stale.
+                // The file has moved or been deleted since it was recent.
                 NSSound.beep()
-                reloadRecents()
             }
         }
+        dismiss()
     }
 
     private func reloadRecents() {

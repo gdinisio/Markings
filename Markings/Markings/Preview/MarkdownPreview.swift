@@ -67,11 +67,21 @@ struct MarkdownBlockList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(blocks) { block in
-                MarkdownBlockView(block: block,
-                                  typography: typography,
-                                  depth: depth,
-                                  onToggleTask: onToggleTask)
-                    .id(block.id)
+                if depth == 0 {
+                    // Only top-level blocks are scroll targets. Tagging nested
+                    // ones too would give a list and its own first item the
+                    // same explicit identity inside one scroll view.
+                    MarkdownBlockView(block: block,
+                                      typography: typography,
+                                      depth: depth,
+                                      onToggleTask: onToggleTask)
+                        .id(block.id)
+                } else {
+                    MarkdownBlockView(block: block,
+                                      typography: typography,
+                                      depth: depth,
+                                      onToggleTask: onToggleTask)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

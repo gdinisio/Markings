@@ -62,11 +62,10 @@ struct ContentView: View {
             // section — as wide as the sidebar — and every one of them
             // overflows into a chevron.
             detail
-                .toolbar(id: ToolbarID.toolbar) {
+                .toolbar {
                     WorkspaceToolbar(controller: controller,
                                      mode: $mode,
                                      showInspector: $showInspector,
-                                     focusMode: $focusMode,
                                      isEditing: mode != .preview)
                 }
         }

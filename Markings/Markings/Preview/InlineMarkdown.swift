@@ -26,33 +26,35 @@ enum InlineMarkdown {
                            font: Font,
                            codeFont: Font,
                            accent: Color = .accentColor) -> AttributedString {
-        var attributed = MarkdownInlineText.attributed(source)
+        // The parsed string is never mutated, so its run ranges stay valid for
+        // the whole loop. Each run is copied out, styled as a whole, and
+        // appended to a new string. Styling the parsed string in place instead
+        // — set a font across all of it, then style ranges captured before
+        // that — means subscripting with indices from a version of the string
+        // that no longer exists, which Foundation is entitled to trap on.
+        let parsed = MarkdownInlineText.attributed(source)
+        var result = AttributedString()
 
-        // Runs cannot be mutated while they are being iterated, so the shape of
-        // the string is read first and applied afterwards.
-        var intents: [(Range<AttributedString.Index>, InlinePresentationIntent)] = []
-        for run in attributed.runs {
-            intents.append((run.range, run.inlinePresentationIntent ?? []))
-        }
+        for run in parsed.runs {
+            var piece = AttributedString(parsed[run.range])
+            let intent = run.inlinePresentationIntent ?? []
 
-        attributed.font = font
-
-        for (range, intent) in intents {
             var resolved = font
             if intent.contains(.stronglyEmphasized) { resolved = resolved.bold() }
             if intent.contains(.emphasized) { resolved = resolved.italic() }
             if intent.contains(.code) {
                 resolved = codeFont
-                attributed[range].backgroundColor = Color.primary.opacity(0.06)
+                piece.backgroundColor = Color.primary.opacity(0.06)
             }
             if intent.contains(.strikethrough) {
-                attributed[range].strikethroughStyle = Text.LineStyle.single
-                attributed[range].foregroundColor = Color.secondary
+                piece.strikethroughStyle = Text.LineStyle.single
+                piece.foregroundColor = Color.secondary
             }
-            attributed[range].font = resolved
+            piece.font = resolved
+            result.append(piece)
         }
 
-        return applyingHighlights(to: attributed)
+        return applyingHighlights(to: result)
     }
 
     /// `==highlight==` is a widely used extension that CommonMark does not
@@ -61,6 +63,8 @@ enum InlineMarkdown {
     private static func applyingHighlights(to attributed: AttributedString) -> AttributedString {
         var result = attributed
         var passes = 0
+        // Every pass searches the current string afresh, so no index ever
+        // outlives the mutation that follows it.
 
         while passes < 64 {
             passes += 1

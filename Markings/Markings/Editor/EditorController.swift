@@ -64,13 +64,20 @@ final class EditorController: Equatable {
     @discardableResult
     func apply(_ edit: TextEdit) -> Bool {
         guard let textView, let storage = textView.textStorage else { return false }
+        // An edit computed against text that has since changed would raise an
+        // out-of-range exception inside AppKit. Refusing it costs one command;
+        // applying it costs the app.
+        let length = (textView.string as NSString).length
+        guard edit.range.location >= 0,
+              edit.range.length >= 0,
+              NSMaxRange(edit.range) <= length else { return false }
         guard textView.shouldChangeText(in: edit.range, replacementString: edit.replacement) else { return false }
         storage.replaceCharacters(in: edit.range, with: edit.replacement)
         textView.didChangeText()
 
-        let length = (textView.string as NSString).length
-        let location = min(max(edit.selection.location, 0), length)
-        let selectionLength = min(max(edit.selection.length, 0), length - location)
+        let newLength = (textView.string as NSString).length
+        let location = min(max(edit.selection.location, 0), newLength)
+        let selectionLength = min(max(edit.selection.length, 0), newLength - location)
         textView.setSelectedRange(NSRange(location: location, length: selectionLength))
         textView.scrollRangeToVisible(textView.selectedRange())
         return true

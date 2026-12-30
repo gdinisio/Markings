@@ -5,6 +5,63 @@ in the repository (`vX.Y - "Details of this commit"`).
 
 ---
 
+## v1.8 — Stability
+
+Markings was crashing. There is one crash report, for a trap on launch inside
+SwiftUI's toolbar code; the later crashes have none. This version changes every
+**suspected** cause found by reading the code. None has been confirmed as the
+cause of a crash, and **this version has not been compiled or run**: it was
+written without access to Xcode.
+
+**Suspected: the customisable toolbar**
+
+- **The customisable toolbar is gone.** The one report traps in
+  `AppKitToolbarStrategy.applyItemCustomizations`, which belongs to
+  `.toolbar(id:)`. What triggers the trap is not known, and v1.7's explanation
+  was also a hypothesis. The toolbar is now the plain form, with nine items and
+  one control each. View ▸ Customize Toolbar… goes with it.
+
+**Suspected: the editor**
+
+- **The text view has its own undo history.** It shared the document's with
+  SwiftUI. Replacing the whole text (Revert, or a checkbox ticked in Read view)
+  could leave undo actions for ranges that no longer exist, which could raise an
+  exception on the next ⌘Z. The history is now separate, and is cleared whenever
+  the text is replaced from outside.
+- **Input methods are left alone while composing.** Dead-key accents, Japanese
+  and Chinese hold *marked text* whose range the input context owns. Re-styling
+  or replacing text under it could leave that range invalid. Highlighting now
+  waits for the composition to commit, Return and Tab defer to the input method,
+  and an external replacement commits any composition first.
+- **Wrap-on-type only fires for a key actually pressed.** Paste, drag and drop
+  and dictation arrive through the same delegate method and no longer qualify.
+- **Edits are bounds-checked before they reach AppKit.** One computed against
+  text that has since changed is refused rather than applied.
+
+**Suspected: the reading view**
+
+- **Inline styling no longer reuses indices across a mutation.** Each run is
+  copied out of an untouched parse, styled, and appended to a new string.
+- **Only top-level blocks carry scroll identities.** Nested blocks could repeat
+  an identity already used in the same scroll view.
+
+**Suspected: Go to Heading and the welcome window**
+
+- **Go to Heading iterates results by element, not by index**, so a row built
+  after the query changes cannot read a shorter list with an old index.
+- **Welcome window actions run before the window dismisses itself**, rather than
+  from a view already being torn down.
+
+**Responsiveness**
+
+- The layout manager lays out non-contiguously, intended to limit re-styling
+  work on long files.
+- Moving the caret only re-styles when it crosses into a different paragraph.
+- The status bar's line count scans UTF-8 bytes once instead of making one
+  Objective-C call per character.
+
+---
+
 ## v1.7 — Fixed a crash on launch
 
 v1.6 crashed on launch inside SwiftUI's toolbar code

@@ -62,24 +62,31 @@ struct GoToHeadingSheet: View {
 
     @ViewBuilder
     private var results: some View {
+        // One snapshot per evaluation, iterated by element. Iterating indices
+        // and subscripting inside a lazy stack lets a row built after the query
+        // changes read a shorter list with an old index — and trap.
+        let current = matches
+        let highlightedID = current.indices.contains(highlighted) ? current[highlighted].id : nil
+
         if items.isEmpty {
             message("This document has no headings yet.")
-        } else if matches.isEmpty {
+        } else if current.isEmpty {
             message("No heading matches \u{201C}\(query)\u{201D}.")
         } else {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 2) {
-                        ForEach(matches.indices, id: \.self) { index in
-                            row(matches[index], isHighlighted: index == highlighted)
-                                .id(index)
+                        ForEach(current) { item in
+                            row(item, isHighlighted: item.id == highlightedID)
+                                .id(item.id)
                         }
                     }
                     .padding(8)
                 }
-                .onChange(of: highlighted) { _, index in
+                .onChange(of: highlightedID) { _, id in
+                    guard let id else { return }
                     withAnimation(.easeOut(duration: 0.12)) {
-                        proxy.scrollTo(index, anchor: .center)
+                        proxy.scrollTo(id, anchor: .center)
                     }
                 }
             }
